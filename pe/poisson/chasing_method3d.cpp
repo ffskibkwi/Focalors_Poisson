@@ -58,7 +58,7 @@ void ChasingMethod3D::chasing(field3& f, field3& p)
         {
             for (int j = 0; j < ny; j++)
             {
-                if (is_no_Dirichlet && has_last_vector && i == (nx - 1))
+                if (is_no_Dirichlet && has_last_vector && i == (nx - 1) && j == (ny - 1))
                 {
                     chasing_periodic_singular(nz, f.get_ptr(i, j, 0), p.get_ptr(i, j, 0));
                 }

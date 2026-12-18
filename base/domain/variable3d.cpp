@@ -564,49 +564,53 @@ void Variable3D::set_corner(Domain3DUniform* s, std::function<double(double, dou
 {
     check_geometry(s);
 
+    const double ox = s->get_offset_x();
+    const double oy = s->get_offset_y();
+    const double oz = s->get_offset_z();
+
     if (position_type == VariablePositionType::XFace)
     {
         {
-            double x = s->get_offset_x() + s->nx * s->hx;
-            double z = s->get_offset_z() - 0.5 * s->hz;
+            double x = ox + s->nx * s->hx;
+            double z = oz - 0.5 * s->hz;
             for (int j = 0; j < s->ny; j++)
-                corner_y_map[s][j] = f(x, (j + 0.5) * s->hy, z);
+                corner_y_map[s][j] = f(x, oy + (j + 0.5) * s->hy, z);
         }
         {
-            double x = s->get_offset_x() + s->nx * s->hx;
-            double y = s->get_offset_y() - 0.5 * s->hy;
+            double x = ox + s->nx * s->hx;
+            double y = oy - 0.5 * s->hy;
             for (int k = 0; k < s->nz; k++)
-                corner_z_map[s][k] = f(x, y, (k + 0.5) * s->hz);
+                corner_z_map[s][k] = f(x, y, oz + (k + 0.5) * s->hz);
         }
     }
     else if (position_type == VariablePositionType::YFace)
     {
         {
-            double y = s->get_offset_y() + s->ny * s->hy;
-            double z = s->get_offset_z() - 0.5 * s->hz;
+            double y = oy + s->ny * s->hy;
+            double z = oz - 0.5 * s->hz;
             for (int i = 0; i < s->nx; i++)
-                corner_x_map[s][i] = f((i + 0.5) * s->hx, y, z);
+                corner_x_map[s][i] = f(ox + (i + 0.5) * s->hx, y, z);
         }
         {
-            double x = s->get_offset_x() - 0.5 * s->hx;
-            double y = s->get_offset_y() + s->ny * s->hy;
+            double x = ox - 0.5 * s->hx;
+            double y = oy + s->ny * s->hy;
             for (int k = 0; k < s->nz; k++)
-                corner_z_map[s][k] = f(x, y, (k + 0.5) * s->hz);
+                corner_z_map[s][k] = f(x, y, oz + (k + 0.5) * s->hz);
         }
     }
     else if (position_type == VariablePositionType::ZFace)
     {
         {
-            double y = s->get_offset_y() - 0.5 * s->hy;
-            double z = s->get_offset_z() + s->nz * s->hz;
+            double y = oy - 0.5 * s->hy;
+            double z = oz + s->nz * s->hz;
             for (int i = 0; i < s->nx; i++)
-                corner_x_map[s][i] = f((i + 0.5) * s->hx, y, z);
+                corner_x_map[s][i] = f(ox + (i + 0.5) * s->hx, y, z);
         }
         {
-            double x = s->get_offset_x() - 0.5 * s->hx;
-            double z = s->get_offset_z() + s->nz * s->hz;
+            double x = ox - 0.5 * s->hx;
+            double z = oz + s->nz * s->hz;
             for (int j = 0; j < s->ny; j++)
-                corner_y_map[s][j] = f(x, (j + 0.5) * s->hy, z);
+                corner_y_map[s][j] = f(x, oy + (j + 0.5) * s->hy, z);
         }
     }
 }

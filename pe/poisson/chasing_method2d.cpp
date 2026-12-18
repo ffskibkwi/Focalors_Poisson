@@ -75,14 +75,14 @@ void ChasingMethod2D::chasing(field2& f, field2& p)
             }
             else
             {
-                chasing_standard_without_precompute(x_diag[i],
-                                                    ny,
-                                                    f.get_ptr(i),
-                                                    c.get_ptr(i),
-                                                    y.get_ptr(i),
-                                                    p.get_ptr(i),
-                                                    boundary_type_yneg,
-                                                    boundary_type_ypos);
+                chasing_standard_with_precompute(x_diag[i],
+                                                 ny,
+                                                 f.get_ptr(i),
+                                                 c.get_ptr(i),
+                                                 y.get_ptr(i),
+                                                 p.get_ptr(i),
+                                                 boundary_type_yneg,
+                                                 boundary_type_ypos);
             }
         }
     }

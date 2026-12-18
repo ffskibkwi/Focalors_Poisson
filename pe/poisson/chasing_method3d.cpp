@@ -90,14 +90,14 @@ void ChasingMethod3D::chasing(field3& f, field3& p)
                 }
                 else
                 {
-                    chasing_standard_without_precompute(x_diag[i][j],
-                                                        nz,
-                                                        f.get_ptr(i, j, 0),
-                                                        c.get_ptr(i, j, 0),
-                                                        y.get_ptr(i, j, 0),
-                                                        p.get_ptr(i, j, 0),
-                                                        boundary_type_zneg,
-                                                        boundary_type_zpos);
+                    chasing_standard_with_precompute(x_diag[i][j],
+                                                     nz,
+                                                     f.get_ptr(i, j, 0),
+                                                     c.get_ptr(i, j, 0),
+                                                     y.get_ptr(i, j, 0),
+                                                     p.get_ptr(i, j, 0),
+                                                     boundary_type_zneg,
+                                                     boundary_type_zpos);
                 }
             }
         }

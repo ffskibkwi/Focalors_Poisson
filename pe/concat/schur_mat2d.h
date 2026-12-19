@@ -22,8 +22,10 @@ public:
     int  get_size() const { return cn; }
     void print() { value.print(); }
 
-    virtual void   construct(DomainSolver2D* branch_solver) = 0;
-    virtual field2 operator*(const field2& root)            = 0;
+    virtual void   construct(DomainSolver2D* branch_solver)                    = 0;
+    virtual field2 operator*(const field2& root)                               = 0;
+    virtual void   add_mul(const field2& root, field2& out) const              = 0;
+    virtual void   add_mul_unit(int i_col, int j_col, field2& out) const       = 0;
 
     void set_name(const std::string& name) { value.set_name(name); }
 };
@@ -36,6 +38,8 @@ public:
     {}
     void   construct(DomainSolver2D* branch_solver) override;
     field2 operator*(const field2& root) override;
+    void   add_mul(const field2& root, field2& out) const override;
+    void   add_mul_unit(int i_col, int j_col, field2& out) const override;
 };
 
 class SchurMat2D_xpos : public SchurMat2D
@@ -46,6 +50,8 @@ public:
     {}
     void   construct(DomainSolver2D* branch_solver) override;
     field2 operator*(const field2& root) override;
+    void   add_mul(const field2& root, field2& out) const override;
+    void   add_mul_unit(int i_col, int j_col, field2& out) const override;
 };
 
 class SchurMat2D_ypos : public SchurMat2D
@@ -56,6 +62,8 @@ public:
     {}
     void   construct(DomainSolver2D* branch_solver) override;
     field2 operator*(const field2& root) override;
+    void   add_mul(const field2& root, field2& out) const override;
+    void   add_mul_unit(int i_col, int j_col, field2& out) const override;
 };
 
 class SchurMat2D_yneg : public SchurMat2D
@@ -66,4 +74,6 @@ public:
     {}
     void   construct(DomainSolver2D* branch_solver) override;
     field2 operator*(const field2& root) override;
+    void   add_mul(const field2& root, field2& out) const override;
+    void   add_mul_unit(int i_col, int j_col, field2& out) const override;
 };

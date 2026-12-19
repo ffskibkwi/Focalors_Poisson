@@ -43,7 +43,7 @@ void ChasingMethod2D::chasing(field2& f, field2& p)
 {
     if (boundary_type_yneg == PDEBoundaryType::Periodic && boundary_type_ypos == PDEBoundaryType::Periodic)
     {
-        OPENMP_PARALLEL_FOR()
+        OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
         for (int i = 0; i < nx; i++)
         {
             if (is_no_Dirichlet && has_last_vector && i == (nx - 1))
@@ -66,7 +66,7 @@ void ChasingMethod2D::chasing(field2& f, field2& p)
     }
     else
     {
-        OPENMP_PARALLEL_FOR()
+        OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
         for (int i = 0; i < nx; i++)
         {
             if (is_no_Dirichlet && has_last_vector && i == (nx - 1))

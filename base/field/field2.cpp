@@ -3,6 +3,8 @@
 #include "base/pch.h"
 #include "field_macro.h"
 
+#include <cstring>
+
 field2::field2(int in_nx, int in_ny, const std::string& in_name) { init(in_nx, in_ny, in_name); }
 
 field2::field2(const std::string& in_name) { name = in_name; }
@@ -13,18 +15,18 @@ field2::~field2() { deinit(); }
 
 field2::field2(const field2& rhs) noexcept
 {
-    if (value != nullptr)
-    {
-        delete[] value;
-        value = nullptr;
-    }
-
     nx     = rhs.nx;
     ny     = rhs.ny;
     size_n = rhs.size_n;
-    value  = new double[size_n];
-    for (int i = 0; i < size_n; i++)
-        value[i] = rhs.value[i];
+    if (size_n > 0 && rhs.value != nullptr)
+    {
+        value = new double[size_n];
+        std::memcpy(value, rhs.value, static_cast<size_t>(size_n) * sizeof(double));
+    }
+    else
+    {
+        value = nullptr;
+    }
 }
 
 field2& field2::operator=(const field2& rhs) noexcept
@@ -32,18 +34,23 @@ field2& field2::operator=(const field2& rhs) noexcept
     if (this == &rhs)
         return *this;
 
-    if (value != nullptr)
+    const unsigned int new_size = rhs.size_n;
+    if (value == nullptr || size_n != new_size)
     {
-        delete[] value;
-        value = nullptr;
+        if (value != nullptr)
+        {
+            delete[] value;
+            value = nullptr;
+        }
+        size_n = new_size;
+        if (size_n > 0 && rhs.value != nullptr)
+            value = new double[size_n];
     }
 
-    nx     = rhs.nx;
-    ny     = rhs.ny;
-    size_n = rhs.size_n;
-    value  = new double[size_n];
-    for (int i = 0; i < size_n; i++)
-        value[i] = rhs.value[i];
+    nx = rhs.nx;
+    ny = rhs.ny;
+    if (size_n > 0 && rhs.value != nullptr)
+        std::memcpy(value, rhs.value, static_cast<size_t>(size_n) * sizeof(double));
 
     return *this;
 }
@@ -84,7 +91,7 @@ field2 field2::operator+(const field2& rhs)
 {
     field2 R(nx, ny);
 
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
         for (int j = 0; j < ny; j++)
             R(i, j) = this->operator()(i, j) + rhs.operator()(i, j);
@@ -95,7 +102,7 @@ field2 field2::operator-(const field2& rhs)
 {
     field2 R(nx, ny);
 
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
         for (int j = 0; j < ny; j++)
             R(i, j) = this->operator()(i, j) - rhs.operator()(i, j);
@@ -106,7 +113,7 @@ field2 field2::operator*(const double a)
 {
     field2 R(nx, ny, this->get_name());
 
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
         for (int j = 0; j < ny; j++)
             R(i, j) = this->operator()(i, j) * a;
@@ -121,7 +128,7 @@ field2 field2::operator*(const field2& rhs)
 
     field2 R(m, p, this->get_name() + '*' + rhs.get_name());
 
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (m * p >= 32768))
     for (int i = 0; i < m; i++)
     {
         for (int j = 0; j < p; j++)
@@ -138,7 +145,7 @@ field2 field2::operator*(const field2& rhs)
 
 field2& field2::operator*=(const double a)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
         for (int j = 0; j < ny; j++)
             this->operator()(i, j) *= a;
@@ -147,7 +154,7 @@ field2& field2::operator*=(const double a)
 
 void field2::add_affine_transform(const double a, const field2& x, const double b)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++)
@@ -341,7 +348,14 @@ bool field2::set_size(int in_nx, int in_ny)
 
 void field2::clear(double clear_value)
 {
-    OPENMP_PARALLEL_FOR()
+    const size_t total = static_cast<size_t>(nx) * static_cast<size_t>(ny);
+    if (clear_value == 0.0 && total < 32768)
+    {
+        std::memset(value, 0, total * sizeof(double));
+        return;
+    }
+
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++)

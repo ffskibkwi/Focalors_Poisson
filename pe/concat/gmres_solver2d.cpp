@@ -1,5 +1,9 @@
 #include "gmres_solver2d.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 GMRESSolver2D::GMRESSolver2D(Domain2DUniform* in_domain, int in_m, double in_tol, int in_maxIter)
     : domain(in_domain)
     , m(in_m)
@@ -84,18 +88,267 @@ void GMRESSolver2D::schur_mat_construct(const std::unordered_map<LocationType, D
                 throw std::invalid_argument("Invalid location type");
         }
     }
+    construct_direct_lu(adjacency_key);
+
     if (env_cfg.showCurrentStep)
         std::cout << "[GMRES] Schur construct: done" << std::endl;
 }
+
+void GMRESSolver2D::lu_solve_inplace(std::vector<double>& rhs) const
+{
+    const int n = static_cast<int>(iface_coords.size());
+    for (int k = 0; k < n; ++k)
+    {
+        if (lu_piv[k] != k)
+            std::swap(rhs[k], rhs[lu_piv[k]]);
+    }
+    for (int i = 1; i < n; ++i)
+    {
+        const double* row_i = &lu_mat[static_cast<size_t>(i) * static_cast<size_t>(n)];
+        double        sum   = rhs[i];
+        for (int j = 0; j < i; ++j)
+            sum -= row_i[j] * rhs[j];
+        rhs[i] = sum;
+    }
+    for (int i = n - 1; i >= 0; --i)
+    {
+        const double* row_i = &lu_mat[static_cast<size_t>(i) * static_cast<size_t>(n)];
+        double        sum   = rhs[i];
+        for (int j = i + 1; j < n; ++j)
+            sum -= row_i[j] * rhs[j];
+        rhs[i] = sum / row_i[i];
+    }
+}
+
+void GMRESSolver2D::construct_direct_lu(const std::unordered_map<LocationType, Domain2DUniform*>& adjacency_key)
+{
+    use_direct_lu           = false;
+    direct_lu_cond_est      = 0.0;
+    direct_lu_roundtrip_err = 0.0;
+    iface_coords.clear();
+    lu_mat.clear();
+    lu_piv.clear();
+    iface_rhs.clear();
+
+    if (pe_solver == nullptr || S_params.empty() || domain == nullptr)
+        return;
+
+    constexpr int DIRECT_LU_MAX_IFACE = 1024;
+
+    const int         rnx = domain->nx;
+    const int         rny = domain->ny;
+    std::vector<char> visited(static_cast<size_t>(rnx) * static_cast<size_t>(rny), 0);
+
+    auto add_point = [&](int i, int j) {
+        if (i < 0 || i >= rnx || j < 0 || j >= rny)
+            return;
+        const size_t idx = static_cast<size_t>(i) * static_cast<size_t>(rny) + static_cast<size_t>(j);
+        if (!visited[idx])
+        {
+            visited[idx] = 1;
+            iface_coords.emplace_back(i, j);
+        }
+    };
+
+    // Deterministic order across edges (independent of unordered_map iteration order)
+    if (const auto it = adjacency_key.find(LocationType::XNegative); it != adjacency_key.end())
+    {
+        const int cn = it->second->get_ny();
+        for (int j = 0; j < cn; ++j)
+            add_point(0, j);
+    }
+    if (const auto it = adjacency_key.find(LocationType::XPositive); it != adjacency_key.end())
+    {
+        const int cn = it->second->get_ny();
+        for (int j = 0; j < cn; ++j)
+            add_point(rnx - 1, j);
+    }
+    if (const auto it = adjacency_key.find(LocationType::YNegative); it != adjacency_key.end())
+    {
+        const int cn = it->second->get_nx();
+        for (int i = 0; i < cn; ++i)
+            add_point(i, 0);
+    }
+    if (const auto it = adjacency_key.find(LocationType::YPositive); it != adjacency_key.end())
+    {
+        const int cn = it->second->get_nx();
+        for (int i = 0; i < cn; ++i)
+            add_point(i, rny - 1);
+    }
+
+    const int n = static_cast<int>(iface_coords.size());
+    if (n <= 0 || n > DIRECT_LU_MAX_IFACE)
+        return;
+
+    std::vector<double> M_orig(static_cast<size_t>(n) * static_cast<size_t>(n), 0.0);
+
+    // Assemble M(r, k) = delta_{r,k} - (A^{-1} S e_k)(i_r, j_r)
+    for (int k = 0; k < n; ++k)
+    {
+        const int ik = iface_coords[k].first;
+        const int jk = iface_coords[k].second;
+
+        ft_buf.clear(0.0);
+        for (const auto* s : S_params)
+            s->add_mul_unit(ik, jk, ft_buf);
+
+        pe_solver->solve(ft_buf);
+
+        for (int r = 0; r < n; ++r)
+        {
+            const int ir = iface_coords[r].first;
+            const int jr = iface_coords[r].second;
+            M_orig[static_cast<size_t>(r) * static_cast<size_t>(n) + static_cast<size_t>(k)] =
+                (r == k ? 1.0 : 0.0) - ft_buf(ir, jr);
+        }
+    }
+
+    // Infinity norm of M
+    double norm_inf_M = 0.0;
+    for (int r = 0; r < n; ++r)
+    {
+        double        row_sum = 0.0;
+        const double* row_r   = &M_orig[static_cast<size_t>(r) * static_cast<size_t>(n)];
+        for (int k = 0; k < n; ++k)
+            row_sum += std::abs(row_r[k]);
+        norm_inf_M = std::max(norm_inf_M, row_sum);
+    }
+    if (!std::isfinite(norm_inf_M) || norm_inf_M == 0.0)
+        return;
+
+    lu_mat = M_orig;
+    lu_piv.resize(static_cast<size_t>(n));
+    iface_rhs.resize(static_cast<size_t>(n), 0.0);
+
+    // Partial-pivoting Doolittle LU factorization
+    double min_piv = std::numeric_limits<double>::infinity();
+    double max_piv = 0.0;
+    for (int k = 0; k < n; ++k)
+    {
+        int    piv_row = k;
+        double max_val = std::abs(lu_mat[static_cast<size_t>(k) * static_cast<size_t>(n) + static_cast<size_t>(k)]);
+        for (int i = k + 1; i < n; ++i)
+        {
+            const double v =
+                std::abs(lu_mat[static_cast<size_t>(i) * static_cast<size_t>(n) + static_cast<size_t>(k)]);
+            if (v > max_val)
+            {
+                max_val = v;
+                piv_row = i;
+            }
+        }
+        if (!std::isfinite(max_val) || max_val == 0.0)
+        {
+            lu_mat.clear();
+            lu_piv.clear();
+            return;
+        }
+        lu_piv[k] = piv_row;
+        if (piv_row != k)
+        {
+            double* row_k = &lu_mat[static_cast<size_t>(k) * static_cast<size_t>(n)];
+            double* row_p = &lu_mat[static_cast<size_t>(piv_row) * static_cast<size_t>(n)];
+            for (int j = 0; j < n; ++j)
+                std::swap(row_k[j], row_p[j]);
+        }
+
+        const double* row_k    = &lu_mat[static_cast<size_t>(k) * static_cast<size_t>(n)];
+        const double  diag     = row_k[k];
+        const double  abs_diag = std::abs(diag);
+        min_piv                = std::min(min_piv, abs_diag);
+        max_piv                = std::max(max_piv, abs_diag);
+        if (!std::isfinite(abs_diag) || abs_diag == 0.0)
+        {
+            lu_mat.clear();
+            lu_piv.clear();
+            return;
+        }
+
+        const double inv_diag = 1.0 / diag;
+        for (int i = k + 1; i < n; ++i)
+        {
+            double*      row_i  = &lu_mat[static_cast<size_t>(i) * static_cast<size_t>(n)];
+            const double factor = row_i[k] * inv_diag;
+            row_i[k]            = factor;
+            for (int j = k + 1; j < n; ++j)
+                row_i[j] -= factor * row_k[j];
+        }
+    }
+
+    // Reject singular / severely ill-conditioned operators (e.g., global pure-Neumann nullspace)
+    if (min_piv <= 1.0e-10 * max_piv)
+    {
+        lu_mat.clear();
+        lu_piv.clear();
+        return;
+    }
+
+    // Deterministic round-trip accuracy check & condition-number lower-bound estimate
+    std::vector<double> v_ref(static_cast<size_t>(n));
+    std::vector<double> y_probe(static_cast<size_t>(n), 0.0);
+    double              v_inf = 0.0;
+    for (int k = 0; k < n; ++k)
+    {
+        v_ref[k] = std::cos(0.73 * static_cast<double>(k) + 0.19) + 0.37 * std::sin(1.31 * static_cast<double>(k));
+        v_inf    = std::max(v_inf, std::abs(v_ref[k]));
+    }
+    for (int r = 0; r < n; ++r)
+    {
+        const double* row_r = &M_orig[static_cast<size_t>(r) * static_cast<size_t>(n)];
+        double        sum   = 0.0;
+        for (int k = 0; k < n; ++k)
+            sum += row_r[k] * v_ref[k];
+        y_probe[r] = sum;
+    }
+    lu_solve_inplace(y_probe);
+
+    double err_inf = 0.0;
+    for (int k = 0; k < n; ++k)
+    {
+        if (!std::isfinite(y_probe[k]))
+        {
+            lu_mat.clear();
+            lu_piv.clear();
+            return;
+        }
+        err_inf = std::max(err_inf, std::abs(y_probe[k] - v_ref[k]));
+    }
+    direct_lu_roundtrip_err = err_inf / std::max(v_inf, 1.0e-30);
+    if (!std::isfinite(direct_lu_roundtrip_err) || direct_lu_roundtrip_err >= 1.0e-8)
+    {
+        lu_mat.clear();
+        lu_piv.clear();
+        return;
+    }
+
+    // Estimate ||M^{-1}||_inf via constant & oscillatory unit probes
+    double inv_norm_lb = 0.0;
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        for (int k = 0; k < n; ++k)
+        {
+            if (mode == 0)
+                y_probe[k] = 1.0;
+            else if (mode == 1)
+                y_probe[k] = (k % 2 == 0) ? 1.0 : -1.0;
+            else
+                y_probe[k] = v_ref[k] / v_inf;
+        }
+        lu_solve_inplace(y_probe);
+        double sol_inf = 0.0;
+        for (int k = 0; k < n; ++k)
+            sol_inf = std::max(sol_inf, std::abs(y_probe[k]));
+        inv_norm_lb = std::max(inv_norm_lb, sol_inf);
+    }
+    direct_lu_cond_est = norm_inf_M * inv_norm_lb;
+    use_direct_lu      = true;
+}
+
 field2& GMRESSolver2D::Afun(field2& x)
 {
-    ft_buf = x;
-    ft_buf.clear(0.);
-    for (auto& s : S_params)
-    {
-        mul_buf = (*s) * x;                             // 仍会产生一次临时，但接口所限
-        ft_buf.add_affine_transform(1.0, mul_buf, 0.0); // ft += mul_buf
-    }
+    ft_buf.clear(0.0);
+    for (const auto* s : S_params)
+        s->add_mul(x, ft_buf);
     pe_solver->solve(ft_buf);
 
     afun_buf = x; // afun_buf = x - ft_buf（避免新分配）
@@ -131,6 +384,46 @@ void GMRESSolver2D::solve(field2& b)
 
     // Actually the solver is for the equation (I-{A^-1}S)x={A^-1}b
     pe_solver->solve(b);
+
+    // Exact reduced-interface direct LU fast path
+    if (use_direct_lu)
+    {
+        if (env_cfg.showGmresRes)
+            r_buf = b;
+
+        const int n = static_cast<int>(iface_coords.size());
+        for (int k = 0; k < n; ++k)
+            iface_rhs[k] = b(iface_coords[k].first, iface_coords[k].second);
+
+        lu_solve_inplace(iface_rhs);
+
+        for (int k = 0; k < n; ++k)
+            x_buf(iface_coords[k].first, iface_coords[k].second) = iface_rhs[k];
+
+        ft_buf.clear(0.0);
+        for (const auto* s : S_params)
+            s->add_mul(x_buf, ft_buf);
+
+        pe_solver->solve(ft_buf);
+
+        const int total = b.get_nx() * b.get_ny();
+        for (int idx = 0; idx < total; ++idx)
+            b.value[idx] += ft_buf.value[idx];
+
+        resVec.clear();
+        if (env_cfg.showGmresRes)
+        {
+            field2& Ax = Afun(b);
+            r_buf.add_affine_transform(-1.0, Ax, 0.0);
+            resVec.push_back(r_buf.norm());
+            maybe_print_res();
+        }
+
+        solve_call_count++;
+        if (env_cfg.showCurrentStep)
+            std::cout << "[GMRES] solve: done (direct LU)" << std::endl;
+        return;
+    }
 
     // 每次执行前清空残差历史
     resVec.clear();

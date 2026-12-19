@@ -36,7 +36,7 @@ void PoissonFFT2D_DD::init(int in_nx, int in_ny)
 
 void PoissonFFT2D_DD::transform(const field2& f, field2& f_hat)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++)ex_vec[i][j + 1] = f(i, j);
@@ -47,7 +47,7 @@ void PoissonFFT2D_DD::transform(const field2& f, field2& f_hat)
 
 void PoissonFFT2D_DD::transform_transpose(const field2& p_hat, field2& p)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = p_hat(i, j);
@@ -104,7 +104,7 @@ void PoissonFFT2D_NN::init(int in_nx, int in_ny)
 
 void PoissonFFT2D_NN::transform(const field2& f, field2& f_hat)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = (j % 2 == 0 ? -1 : 1) * f(i, j);
@@ -119,7 +119,7 @@ void PoissonFFT2D_NN::transform(const field2& f, field2& f_hat)
 
 void PoissonFFT2D_NN::transform_transpose(const field2& p_hat, field2& p)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = cos_ipi_n[j] * p_hat(i, j);
@@ -179,7 +179,7 @@ void PoissonFFT2D_ND::init(int in_nx, int in_ny)
 
 void PoissonFFT2D_ND::transform(const field2& f, field2& f_hat)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = (j % 2 == 0 ? -1 : 1) * sqr_4_2np1 * f(i, j);
@@ -191,7 +191,7 @@ void PoissonFFT2D_ND::transform(const field2& f, field2& f_hat)
 
 void PoissonFFT2D_ND::transform_transpose(const field2& p_hat, field2& p)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = sqr_4_2np1 * sin_2nipi_2np1[j] * p_hat(i, j);
@@ -241,7 +241,7 @@ void PoissonFFT2D_DN::init(int in_nx, int in_ny)
 
 void PoissonFFT2D_DN::transform(const field2& f, field2& f_hat)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = (j % 2 == 0 ? -1 : 1) * sqr_4_2np1 * f(i, j);
@@ -252,7 +252,7 @@ void PoissonFFT2D_DN::transform(const field2& f, field2& f_hat)
 
 void PoissonFFT2D_DN::transform_transpose(const field2& p_hat, field2& p)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny; j++) ex_vec[i][j + 1] = (j % 2 == 0 ? -1 : 1) * sqr_4_2np1 * p_hat(i, j);
@@ -399,7 +399,7 @@ void PoissonFFT2D_PP::init(int in_nx, int in_ny)
 
 void PoissonFFT2D_PP::transform(const field2& f, field2& f_hat)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny - 1; j++) ex_vector_y_sin[i][j + 1] = f(i, j);
@@ -433,7 +433,7 @@ void PoissonFFT2D_PP::transform(const field2& f, field2& f_hat)
 
 void PoissonFFT2D_PP::transform_transpose(const field2& p_hat, field2& p)
 {
-    OPENMP_PARALLEL_FOR()
+    OPENMP_PARALLEL_FOR(if (nx * ny >= 32768))
     for (int i = 0; i < nx; i++)
     {
         for (int j = 0; j < ny / 2; j++)

@@ -11,27 +11,33 @@
 class ChasingMethodBase
 {
 protected:
-    void chasing_standard_without_precompute(double            x_diag_single,
-                                             int               n,
-                                             double*           f,
-                                             double*           c,
-                                             double*           y,
-                                             double*           x,
+    void chasing_standard_without_precompute(double          x_diag_single,
+                                             int             n,
+                                             double*         f,
+                                             double*         c,
+                                             double*         y,
+                                             double*         x,
                                              PDEBoundaryType BoundaryTypeStart,
-                                             PDEBoundaryType BoundaryTypeEnd);
-    void chasing_standard_with_precompute(double            x_diag_single,
-                                          int               n,
-                                          double*           f,
-                                          double*           c,
-                                          double*           y,
-                                          double*           x,
+                                             PDEBoundaryType BoundaryTypeEnd,
+                                             double          start_diag_offset = 0.0,
+                                             double          end_diag_offset   = 0.0);
+    void chasing_standard_with_precompute(double          x_diag_single,
+                                          int             n,
+                                          double*         f,
+                                          double*         c,
+                                          double*         y,
+                                          double*         x,
                                           PDEBoundaryType BoundaryTypeStart,
-                                          PDEBoundaryType BoundaryTypeEnd);
-    void chasing_standard_precompute(double            x_diag_single,
-                                     int               n,
-                                     double*           c,
+                                          PDEBoundaryType BoundaryTypeEnd,
+                                          double          start_diag_offset = 0.0,
+                                          double          end_diag_offset   = 0.0);
+    void chasing_standard_precompute(double          x_diag_single,
+                                     int             n,
+                                     double*         c,
                                      PDEBoundaryType BoundaryTypeStart,
-                                     PDEBoundaryType BoundaryTypeEnd);
+                                     PDEBoundaryType BoundaryTypeEnd,
+                                     double          start_diag_offset = 0.0,
+                                     double          end_diag_offset   = 0.0);
     void chasing_standard_singular(int n, double* f, double* x);
     void chasing_periodic_with_precompute(double  x_diag_single,
                                           int     n,

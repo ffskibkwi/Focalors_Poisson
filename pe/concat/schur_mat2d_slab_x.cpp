@@ -12,9 +12,10 @@ void migrate_from(SchurMat2DSlabX* src, SchurMat2DSlabX* dest)
     MPIUtils::redistribute_slab(data_src, data_dest, comm_src, comm_dest);
 }
 
-void SchurMat2DSlabX_xneg::construct(DomainSolver2D* branch_solver)
+void SchurMat2DSlabX_xneg::construct(DomainSolver2D* branch_solver, double beta_prod, double delta_self)
 {
     field2 t_a(bsnx, bny);
+    const int row_disp = cs_displacements[mpi_rank];
     for (int i = 0; i < cn; i++)
     {
         t_a.clear();
@@ -30,8 +31,16 @@ void SchurMat2DSlabX_xneg::construct(DomainSolver2D* branch_solver)
                      MPI_DOUBLE,
                      mpi_size - 1,
                      communicator);
-        for (int j = 0; j < csn; j++)
-            value(j, i) = buf_csn[j];
+        if (beta_prod == 1.0 && delta_self == 0.0)
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = buf_csn[j];
+        }
+        else
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = beta_prod * buf_csn[j] - ((row_disp + j == i) ? delta_self : 0.0);
+        }
     }
 }
 
@@ -60,9 +69,10 @@ field2 SchurMat2DSlabX_xneg::operator*(const field2& root)
     return R;
 }
 
-void SchurMat2DSlabX_xpos::construct(DomainSolver2D* branch_solver)
+void SchurMat2DSlabX_xpos::construct(DomainSolver2D* branch_solver, double beta_prod, double delta_self)
 {
     field2 t_a(bsnx, bny);
+    const int row_disp = cs_displacements[mpi_rank];
     for (int i = 0; i < cn; i++)
     {
         t_a.clear();
@@ -71,8 +81,16 @@ void SchurMat2DSlabX_xpos::construct(DomainSolver2D* branch_solver)
         branch_solver->solve(t_a);
         MPI_Scatterv(
             t_a.get_ptr(0), cs_lengths, cs_displacements, MPI_DOUBLE, buf_csn, csn, MPI_DOUBLE, 0, communicator);
-        for (int j = 0; j < csn; j++)
-            value(j, i) = buf_csn[j];
+        if (beta_prod == 1.0 && delta_self == 0.0)
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = buf_csn[j];
+        }
+        else
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = beta_prod * buf_csn[j] - ((row_disp + j == i) ? delta_self : 0.0);
+        }
     }
 }
 
@@ -109,22 +127,31 @@ field2 SchurMat2DSlabX_xpos::operator*(const field2& root)
     return R;
 }
 
-void SchurMat2DSlabX_ypos::construct(DomainSolver2D* branch_solver)
+void SchurMat2DSlabX_ypos::construct(DomainSolver2D* branch_solver, double beta_prod, double delta_self)
 {
     field2 t_a(bsnx, bny);
+    const int row_disp = cs_displacements[mpi_rank];
     for (int i = 0; i < cn; i++)
     {
         t_a.clear();
 
-        bool is_located = i >= cs_displacements[mpi_rank];
+        bool is_located = i >= row_disp;
         if (mpi_rank < mpi_size - 1)
             is_located &= i < cs_displacements[mpi_rank + 1];
         if (is_located)
-            t_a(i - cs_displacements[mpi_rank], 0) = 1.;
+            t_a(i - row_disp, 0) = 1.;
 
         branch_solver->solve(t_a);
-        for (int j = 0; j < csn; j++)
-            value(j, i) = t_a(j, 0);
+        if (beta_prod == 1.0 && delta_self == 0.0)
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = t_a(j, 0);
+        }
+        else
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = beta_prod * t_a(j, 0) - ((row_disp + j == i) ? delta_self : 0.0);
+        }
     }
 }
 
@@ -149,22 +176,31 @@ field2 SchurMat2DSlabX_ypos::operator*(const field2& root)
     return R;
 }
 
-void SchurMat2DSlabX_yneg::construct(DomainSolver2D* branch_solver)
+void SchurMat2DSlabX_yneg::construct(DomainSolver2D* branch_solver, double beta_prod, double delta_self)
 {
     field2 t_a(bsnx, bny);
+    const int row_disp = cs_displacements[mpi_rank];
     for (int i = 0; i < cn; i++)
     {
         t_a.clear();
 
-        bool is_located = i >= cs_displacements[mpi_rank];
+        bool is_located = i >= row_disp;
         if (mpi_rank < mpi_size - 1)
             is_located &= i < cs_displacements[mpi_rank + 1];
         if (is_located)
-            t_a(i - cs_displacements[mpi_rank], bny - 1) = 1.;
+            t_a(i - row_disp, bny - 1) = 1.;
 
         branch_solver->solve(t_a);
-        for (int j = 0; j < csn; j++)
-            value(j, i) = t_a(j, bny - 1);
+        if (beta_prod == 1.0 && delta_self == 0.0)
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = t_a(j, bny - 1);
+        }
+        else
+        {
+            for (int j = 0; j < csn; j++)
+                value(j, i) = beta_prod * t_a(j, bny - 1) - ((row_disp + j == i) ? delta_self : 0.0);
+        }
     }
 }
 

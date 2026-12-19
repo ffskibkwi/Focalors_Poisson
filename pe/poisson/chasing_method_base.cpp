@@ -28,22 +28,29 @@ void ChasingMethodBase::chasing_standard_without_precompute(double          x_di
                                                             double*         y,
                                                             double*         x,
                                                             PDEBoundaryType BoundaryTypeStart,
-                                                            PDEBoundaryType BoundaryTypeEnd)
+                                                            PDEBoundaryType BoundaryTypeEnd,
+                                                            double          start_diag_offset,
+                                                            double          end_diag_offset)
 {
-    c[0] = (BoundaryTypeStart == PDEBoundaryType::Neumann) ? 1.0 / (x_diag_single + 1.0) : 1.0 / x_diag_single;
+    const double d0 = (BoundaryTypeStart == PDEBoundaryType::Neumann)
+                          ? (x_diag_single + 1.0)
+                          : ((start_diag_offset == 0.0) ? x_diag_single : (x_diag_single + start_diag_offset));
+    c[0]            = 1.0 / d0;
     for (int i = 1; i < n - 1; i++)
     {
         c[i] = 1.0 / (x_diag_single - c[i - 1]);
     }
 
-    y[0] = (BoundaryTypeStart == PDEBoundaryType::Neumann) ? f[0] / (x_diag_single + 1.0) : f[0] / x_diag_single;
+    y[0] = f[0] / d0;
     for (int i = 1; i < n - 1; i++)
     {
         y[i] = (f[i] - y[i - 1]) / (x_diag_single - c[i - 1]);
     }
-    y[n - 1] = (BoundaryTypeEnd == PDEBoundaryType::Neumann) ?
-                   (f[n - 1] - y[n - 2]) / (x_diag_single + 1.0 - c[n - 2]) :
-                   (f[n - 1] - y[n - 2]) / (x_diag_single - c[n - 2]);
+    const double last_denom = (BoundaryTypeEnd == PDEBoundaryType::Neumann)
+                                  ? (x_diag_single + 1.0 - c[n - 2])
+                                  : ((end_diag_offset == 0.0) ? (x_diag_single - c[n - 2])
+                                                              : (x_diag_single + end_diag_offset - c[n - 2]));
+    y[n - 1]                = (f[n - 1] - y[n - 2]) / last_denom;
 
     x[n - 1] = y[n - 1];
     for (int i = n - 2; i >= 0; i--)
@@ -81,19 +88,24 @@ void ChasingMethodBase::chasing_standard_with_precompute(double          x_diag_
                                                          double*         y,
                                                          double*         x,
                                                          PDEBoundaryType BoundaryTypeStart,
-                                                         PDEBoundaryType BoundaryTypeEnd)
+                                                         PDEBoundaryType BoundaryTypeEnd,
+                                                         double          start_diag_offset,
+                                                         double          end_diag_offset)
 {
     (void)BoundaryTypeStart;
+    (void)start_diag_offset;
     // c[0..n-2] already stores precomputed reciprocals:
-    //   c[0] = 1 / (x_diag_single + [1 if Start==Neumann]),
+    //   c[0] = 1 / (x_diag_single + [1 if Start==Neumann else start_diag_offset]),
     //   c[i] = 1 / (x_diag_single - c[i-1]).
     y[0] = f[0] * c[0];
     for (int i = 1; i < n - 1; i++)
     {
         y[i] = (f[i] - y[i - 1]) * c[i];
     }
-    const double last_denom = (BoundaryTypeEnd == PDEBoundaryType::Neumann) ? (x_diag_single + 1.0 - c[n - 2]) :
-                                                                              (x_diag_single - c[n - 2]);
+    const double last_denom = (BoundaryTypeEnd == PDEBoundaryType::Neumann)
+                                  ? (x_diag_single + 1.0 - c[n - 2])
+                                  : ((end_diag_offset == 0.0) ? (x_diag_single - c[n - 2])
+                                                              : (x_diag_single + end_diag_offset - c[n - 2]));
     y[n - 1]                = (f[n - 1] - y[n - 2]) / last_denom;
 
     x[n - 1] = y[n - 1];
@@ -122,9 +134,16 @@ void ChasingMethodBase::chasing_standard_precompute(double          x_diag_singl
                                                     int             n,
                                                     double*         c,
                                                     PDEBoundaryType BoundaryTypeStart,
-                                                    PDEBoundaryType BoundaryTypeEnd)
+                                                    PDEBoundaryType BoundaryTypeEnd,
+                                                    double          start_diag_offset,
+                                                    double          end_diag_offset)
 {
-    c[0] = (BoundaryTypeStart == PDEBoundaryType::Neumann) ? 1.0 / (x_diag_single + 1.0) : 1.0 / x_diag_single;
+    (void)BoundaryTypeEnd;
+    (void)end_diag_offset;
+    const double d0 = (BoundaryTypeStart == PDEBoundaryType::Neumann)
+                          ? (x_diag_single + 1.0)
+                          : ((start_diag_offset == 0.0) ? x_diag_single : (x_diag_single + start_diag_offset));
+    c[0]            = 1.0 / d0;
     for (int i = 1; i < n - 1; i++)
     {
         c[i] = 1.0 / (x_diag_single - c[i - 1]);

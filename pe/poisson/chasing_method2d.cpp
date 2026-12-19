@@ -6,7 +6,9 @@ void ChasingMethod2D::init(int             nx_in,
                            bool            _is_no_Dirichlet,
                            bool            _has_last_vector,
                            PDEBoundaryType boundary_type_yneg,
-                           PDEBoundaryType boundary_type_ypos)
+                           PDEBoundaryType boundary_type_ypos,
+                           double          start_diag_offset_in,
+                           double          end_diag_offset_in)
 {
     nx                       = nx_in;
     ny                       = ny_in;
@@ -15,6 +17,8 @@ void ChasingMethod2D::init(int             nx_in,
     has_last_vector          = _has_last_vector;
     this->boundary_type_yneg = boundary_type_yneg;
     this->boundary_type_ypos = boundary_type_ypos;
+    start_diag_offset        = start_diag_offset_in;
+    end_diag_offset          = end_diag_offset_in;
 
     y.init(nx, ny, "y");
 
@@ -34,7 +38,8 @@ void ChasingMethod2D::init(int             nx_in,
         c.init(nx, ny - 1, "c");
         for (int i = 0; i < nx; i++)
         {
-            chasing_standard_precompute(x_diag[i], ny, c.get_ptr(i), boundary_type_yneg, boundary_type_ypos);
+            chasing_standard_precompute(
+                x_diag[i], ny, c.get_ptr(i), boundary_type_yneg, boundary_type_ypos, start_diag_offset, end_diag_offset);
         }
     }
 }
@@ -82,7 +87,9 @@ void ChasingMethod2D::chasing(field2& f, field2& p)
                                                  y.get_ptr(i),
                                                  p.get_ptr(i),
                                                  boundary_type_yneg,
-                                                 boundary_type_ypos);
+                                                 boundary_type_ypos,
+                                                 start_diag_offset,
+                                                 end_diag_offset);
             }
         }
     }

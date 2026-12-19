@@ -24,7 +24,9 @@ public:
                          MPI_Comm        in_communicator = MPI_COMM_WORLD);
     PoissonSolver2DSlabX(Domain2DUniform* in_domain,
                          Variable2D*      in_variable,
-                         MPI_Comm         in_communicator = MPI_COMM_WORLD);
+                         MPI_Comm         in_communicator  = MPI_COMM_WORLD,
+                         double           in_diag_off_xneg = 0.0,
+                         double           in_diag_off_xpos = 0.0);
     ~PoissonSolver2DSlabX();
 
     void solve(field2& f) override;
@@ -33,6 +35,8 @@ private:
     void init();
 
     field2 f_hat, f_hat_T, p_hat_T, p_hat;
+    double diag_offset_xneg = 0.0;
+    double diag_offset_xpos = 0.0;
 
     std::string domain_name;
 

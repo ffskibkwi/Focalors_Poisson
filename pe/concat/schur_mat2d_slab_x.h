@@ -68,9 +68,20 @@ public:
     void         print() { value.print(); }
 
     // Input branch solver should solve at slab x
-    virtual void construct(DomainSolver2D* branch_solver) = 0;
+    virtual void construct(DomainSolver2D* branch_solver, double beta_prod = 1.0, double delta_self = 0.0) = 0;
     // Input root should alloc at slab x
     virtual field2 operator*(const field2& root) = 0;
+
+    void init_diagonal(double diag_coeff)
+    {
+        value.clear(0.0);
+        for (int j = 0; j < csn; ++j)
+        {
+            const int global_j = cs_displacements[mpi_rank] + j;
+            if (global_j >= 0 && global_j < cn)
+                value(j, global_j) = diag_coeff;
+        }
+    }
 
     void set_name(const std::string& name) { value.set_name(name); }
 
@@ -89,7 +100,7 @@ public:
     {
         loc = LocationType::XNegative;
     }
-    void   construct(DomainSolver2D* branch_solver) override;
+    void   construct(DomainSolver2D* branch_solver, double beta_prod = 1.0, double delta_self = 0.0) override;
     field2 operator*(const field2& root) override;
 };
 
@@ -101,7 +112,7 @@ public:
     {
         loc = LocationType::XPositive;
     }
-    void   construct(DomainSolver2D* branch_solver) override;
+    void   construct(DomainSolver2D* branch_solver, double beta_prod = 1.0, double delta_self = 0.0) override;
     field2 operator*(const field2& root) override;
 };
 
@@ -113,7 +124,7 @@ public:
     {
         loc = LocationType::YPositive;
     }
-    void   construct(DomainSolver2D* branch_solver) override;
+    void   construct(DomainSolver2D* branch_solver, double beta_prod = 1.0, double delta_self = 0.0) override;
     field2 operator*(const field2& root) override;
 };
 
@@ -125,6 +136,6 @@ public:
     {
         loc = LocationType::YNegative;
     }
-    void   construct(DomainSolver2D* branch_solver) override;
+    void   construct(DomainSolver2D* branch_solver, double beta_prod = 1.0, double delta_self = 0.0) override;
     field2 operator*(const field2& root) override;
 };

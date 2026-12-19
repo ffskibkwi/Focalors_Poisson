@@ -1,5 +1,6 @@
 #include "gmres_solver2d_slab_x.h"
 #include "base/parallel/mpi/mpi_misc.h"
+#include "seam_coupling.h"
 
 GMRESSolver2DSlabX::GMRESSolver2DSlabX(Domain2DUniform* in_domain,
                                        int              in_m,
@@ -48,7 +49,10 @@ GMRESSolver2DSlabX::~GMRESSolver2DSlabX()
 }
 
 void GMRESSolver2DSlabX::schur_mat_construct(const std::unordered_map<LocationType, Domain2DUniform*>&    adjacency_key,
-                                             const std::unordered_map<Domain2DUniform*, DomainSolver2D*>& solver_map)
+                                             const std::unordered_map<Domain2DUniform*, DomainSolver2D*>& solver_map,
+                                             bool                                                         has_parent_delta,
+                                             LocationType                                                 parent_loc,
+                                             double                                                       parent_delta)
 {
     EnvironmentConfig& env_cfg = EnvironmentConfig::Get();
 
@@ -56,38 +60,42 @@ void GMRESSolver2DSlabX::schur_mat_construct(const std::unordered_map<LocationTy
         std::cout << "[GMRES] Schur construct: start" << std::endl;
     for (auto& [location, neighbour_domain] : adjacency_key)
     {
-        // Construct the Schur matrix for each neibour domain of main domain
+        // Construct the Schur matrix for each neighbour domain of main domain
         SchurMat2DSlabX* current = nullptr;
 
-        DomainSolver2D* branch_solver = solver_map.at(neighbour_domain);
+        DomainSolver2D*    branch_solver = solver_map.at(neighbour_domain);
+        const SeamCoupling c_self        = compute_seam_coupling_2d(domain, neighbour_domain, location);
+        const SeamCoupling c_nbr         = compute_seam_coupling_2d(neighbour_domain, domain, opposite(location));
+        const double       beta_prod     = c_self.beta * c_nbr.beta;
+        const double       delta_self    = c_self.delta;
 
         switch (location)
         {
             case LocationType::XNegative: {
                 current = new SchurMat2DSlabX_xneg(neighbour_domain, communicator);
                 current->set_name("S_" + domain->name + "_XNegative_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::XPositive: {
                 current = new SchurMat2DSlabX_xpos(neighbour_domain, communicator);
                 current->set_name("S_" + domain->name + "_XPositive_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YPositive: {
                 current = new SchurMat2DSlabX_ypos(neighbour_domain, communicator);
                 current->set_name("S_" + domain->name + "_YPositive_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YNegative: {
                 current = new SchurMat2DSlabX_yneg(neighbour_domain, communicator);
                 current->set_name("S_" + domain->name + "_YNegative_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
@@ -95,6 +103,31 @@ void GMRESSolver2DSlabX::schur_mat_construct(const std::unordered_map<LocationTy
                 throw std::invalid_argument("Invalid location type");
         }
     }
+
+    if (has_parent_delta && parent_delta != 0.0)
+    {
+        SchurMat2DSlabX* diag_mat = nullptr;
+        switch (parent_loc)
+        {
+            case LocationType::XNegative:
+                diag_mat = new SchurMat2DSlabX_xneg(domain, communicator);
+                break;
+            case LocationType::XPositive:
+                diag_mat = new SchurMat2DSlabX_xpos(domain, communicator);
+                break;
+            case LocationType::YNegative:
+                diag_mat = new SchurMat2DSlabX_yneg(domain, communicator);
+                break;
+            case LocationType::YPositive:
+                diag_mat = new SchurMat2DSlabX_ypos(domain, communicator);
+                break;
+            default:
+                throw std::invalid_argument("Invalid parent location type");
+        }
+        diag_mat->init_diagonal(-parent_delta);
+        S_params.push_back(diag_mat);
+    }
+
     if (env_cfg.showCurrentStep)
         std::cout << "[GMRES] Schur construct: done" << std::endl;
 }

@@ -1,4 +1,5 @@
 #include "gmres_solver2d.h"
+#include "seam_coupling.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,7 +42,10 @@ GMRESSolver2D::~GMRESSolver2D()
 }
 
 void GMRESSolver2D::schur_mat_construct(const std::unordered_map<LocationType, Domain2DUniform*>&    adjacency_key,
-                                        const std::unordered_map<Domain2DUniform*, DomainSolver2D*>& solver_map)
+                                        const std::unordered_map<Domain2DUniform*, DomainSolver2D*>& solver_map,
+                                        bool                                                         has_parent_delta,
+                                        LocationType                                                 parent_loc,
+                                        double                                                       parent_delta)
 {
     EnvironmentConfig& env_cfg = EnvironmentConfig::Get();
 
@@ -49,38 +53,42 @@ void GMRESSolver2D::schur_mat_construct(const std::unordered_map<LocationType, D
         std::cout << "[GMRES] Schur construct: start" << std::endl;
     for (auto& [location, neighbour_domain] : adjacency_key)
     {
-        // Construct the Schur matrix for each neibour domain of main domain
+        // Construct the Schur matrix for each neighbour domain of main domain
         SchurMat2D* current = nullptr;
 
-        DomainSolver2D* branch_solver = solver_map.at(neighbour_domain);
+        DomainSolver2D*    branch_solver = solver_map.at(neighbour_domain);
+        const SeamCoupling c_self        = compute_seam_coupling_2d(domain, neighbour_domain, location);
+        const SeamCoupling c_nbr         = compute_seam_coupling_2d(neighbour_domain, domain, opposite(location));
+        const double       beta_prod     = c_self.beta * c_nbr.beta;
+        const double       delta_self    = c_self.delta;
 
         switch (location)
         {
             case LocationType::XNegative: {
                 current = new SchurMat2D_xneg(neighbour_domain);
                 current->set_name("S_" + domain->name + "_XNegative_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::XPositive: {
                 current = new SchurMat2D_xpos(neighbour_domain);
                 current->set_name("S_" + domain->name + "_XPositive_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YPositive: {
                 current = new SchurMat2D_ypos(neighbour_domain);
                 current->set_name("S_" + domain->name + "_YPositive_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YNegative: {
                 current = new SchurMat2D_yneg(neighbour_domain);
                 current->set_name("S_" + domain->name + "_YNegative_" + neighbour_domain->name);
-                current->construct(branch_solver);
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
@@ -88,7 +96,14 @@ void GMRESSolver2D::schur_mat_construct(const std::unordered_map<LocationType, D
                 throw std::invalid_argument("Invalid location type");
         }
     }
-    construct_direct_lu(adjacency_key);
+
+    const bool apply_parent_delta = has_parent_delta && (parent_delta != 0.0);
+    if (apply_parent_delta)
+    {
+        S_params.push_back(new SchurMat2D_diag(domain, parent_loc, -parent_delta));
+    }
+
+    construct_direct_lu(adjacency_key, apply_parent_delta, parent_loc);
 
     if (env_cfg.showCurrentStep)
         std::cout << "[GMRES] Schur construct: done" << std::endl;
@@ -120,7 +135,9 @@ void GMRESSolver2D::lu_solve_inplace(std::vector<double>& rhs) const
     }
 }
 
-void GMRESSolver2D::construct_direct_lu(const std::unordered_map<LocationType, Domain2DUniform*>& adjacency_key)
+void GMRESSolver2D::construct_direct_lu(const std::unordered_map<LocationType, Domain2DUniform*>& adjacency_key,
+                                        bool                                                      has_parent_delta,
+                                        LocationType                                              parent_loc)
 {
     use_direct_lu           = false;
     direct_lu_cond_est      = 0.0;
@@ -150,29 +167,29 @@ void GMRESSolver2D::construct_direct_lu(const std::unordered_map<LocationType, D
         }
     };
 
+    const auto has_face = [&](LocationType loc) -> bool {
+        return adjacency_key.find(loc) != adjacency_key.end() || (has_parent_delta && parent_loc == loc);
+    };
+
     // Deterministic order across edges (independent of unordered_map iteration order)
-    if (const auto it = adjacency_key.find(LocationType::XNegative); it != adjacency_key.end())
+    if (has_face(LocationType::XNegative))
     {
-        const int cn = it->second->get_ny();
-        for (int j = 0; j < cn; ++j)
+        for (int j = 0; j < rny; ++j)
             add_point(0, j);
     }
-    if (const auto it = adjacency_key.find(LocationType::XPositive); it != adjacency_key.end())
+    if (has_face(LocationType::XPositive))
     {
-        const int cn = it->second->get_ny();
-        for (int j = 0; j < cn; ++j)
+        for (int j = 0; j < rny; ++j)
             add_point(rnx - 1, j);
     }
-    if (const auto it = adjacency_key.find(LocationType::YNegative); it != adjacency_key.end())
+    if (has_face(LocationType::YNegative))
     {
-        const int cn = it->second->get_nx();
-        for (int i = 0; i < cn; ++i)
+        for (int i = 0; i < rnx; ++i)
             add_point(i, 0);
     }
-    if (const auto it = adjacency_key.find(LocationType::YPositive); it != adjacency_key.end())
+    if (has_face(LocationType::YPositive))
     {
-        const int cn = it->second->get_nx();
-        for (int i = 0; i < cn; ++i)
+        for (int i = 0; i < rnx; ++i)
             add_point(i, rny - 1);
     }
 

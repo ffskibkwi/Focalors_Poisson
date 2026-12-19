@@ -3,6 +3,7 @@
 #include "base/parallel/mpi/distribute_slab.h"
 #include "gmres_solver2d_slab_x.h"
 #include "pe/poisson/poisson_solver2d_slab_x.h"
+#include "seam_coupling.h"
 
 #include <string>
 
@@ -43,12 +44,19 @@ ConcatPoissonSolver2DSlabX::construct_local_solver_map(Domain2DUniform* domain, 
     std::unordered_map<LocationType, Domain2DUniform*>& local_adjacency = tree_map[domain];
     for (auto kv : local_adjacency)
     {
-        Domain2DUniformMPI* adjacented_domain = static_cast<Domain2DUniformMPI*>(kv.second);
-        int                 adjacented_uuid   = adjacented_domain->get_uuid();
+        const LocationType  child_dir_from_parent = kv.first;
+        const LocationType  parent_dir_from_child = opposite(child_dir_from_parent);
+        Domain2DUniformMPI* adjacented_domain     = static_cast<Domain2DUniformMPI*>(kv.second);
+        const SeamCoupling  child_parent_coupling =
+            compute_seam_coupling_2d(adjacented_domain, domain, parent_dir_from_child);
+        const bool child_parent_is_y =
+            (parent_dir_from_child == LocationType::YNegative || parent_dir_from_child == LocationType::YPositive);
+        const bool child_uses_gmres =
+            (tree_map[adjacented_domain].size() > 0) || (child_parent_is_y && child_parent_coupling.delta != 0.0);
 
         // Construct gmres solvers in adjacented_domain but
         // communicator who belongs to current iterated domain
-        if (tree_map[adjacented_domain].size() > 0)
+        if (child_uses_gmres)
         {
             GMRESSolver2DSlabX* adjacented_gmres_local = nullptr;
             GMRESSolver2DSlabX* adjacented_gmres       = nullptr;
@@ -79,7 +87,14 @@ ConcatPoissonSolver2DSlabX::construct_local_solver_map(Domain2DUniform* domain, 
         {
             // filter process who belongs to current iterated domain
             if (is_local)
-                local_solver_map[adjacented_domain] = new PoissonSolver2DSlabX(adjacented_domain, variable, local_comm);
+            {
+                const double off_xneg =
+                    (parent_dir_from_child == LocationType::XNegative) ? child_parent_coupling.diag_offset_norm : 0.0;
+                const double off_xpos =
+                    (parent_dir_from_child == LocationType::XPositive) ? child_parent_coupling.diag_offset_norm : 0.0;
+                local_solver_map[adjacented_domain] =
+                    new PoissonSolver2DSlabX(adjacented_domain, variable, local_comm, off_xneg, off_xpos);
+            }
         }
     }
 
@@ -99,7 +114,21 @@ void ConcatPoissonSolver2DSlabX::construct_solver_map_at_domain(Domain2DUniformM
         local_comm      = variable->hierarchical_slab_comms[local_level];
     }
 
-    if (tree_map[domain].size() > 0)
+    bool         has_parent      = false;
+    LocationType parent_loc      = LocationType::XNegative;
+    SeamCoupling parent_coupling = {};
+    if (const auto pit = parent_map.find(domain); pit != parent_map.end() && pit->second.second != nullptr)
+    {
+        has_parent      = true;
+        parent_loc      = pit->second.first;
+        parent_coupling = compute_seam_coupling_2d(domain, pit->second.second, parent_loc);
+    }
+
+    const bool parent_is_y = (parent_loc == LocationType::YNegative || parent_loc == LocationType::YPositive);
+    const bool use_gmres =
+        (tree_map[domain].size() > 0) || (has_parent && parent_is_y && parent_coupling.delta != 0.0);
+
+    if (use_gmres)
     {
         GMRESSolver2DSlabX* gmres = nullptr;
 
@@ -116,7 +145,11 @@ void ConcatPoissonSolver2DSlabX::construct_solver_map_at_domain(Domain2DUniformM
 
         // filter process who belongs to current iterated domain
         if (is_local)
-            gmres->schur_mat_construct(tree_map[domain], local_solver_map);
+            gmres->schur_mat_construct(tree_map[domain],
+                                       local_solver_map,
+                                       has_parent && (parent_coupling.delta != 0.0),
+                                       parent_loc,
+                                       parent_coupling.delta);
 
         for (auto kv : local_solver_map)
             delete kv.second;
@@ -125,7 +158,13 @@ void ConcatPoissonSolver2DSlabX::construct_solver_map_at_domain(Domain2DUniformM
     {
         // filter process who belongs to current iterated domain
         if (is_local)
-            solver_map[domain] = new PoissonSolver2DSlabX(domain, variable, local_comm);
+        {
+            const double off_xneg =
+                (has_parent && parent_loc == LocationType::XNegative) ? parent_coupling.diag_offset_norm : 0.0;
+            const double off_xpos =
+                (has_parent && parent_loc == LocationType::XPositive) ? parent_coupling.diag_offset_norm : 0.0;
+            solver_map[domain] = new PoissonSolver2DSlabX(domain, variable, local_comm, off_xneg, off_xpos);
+        }
     }
 }
 
@@ -180,11 +219,12 @@ void ConcatPoissonSolver2DSlabX::solve()
                 bool is_child = variable->slab_parent_to_level.find(child_domain->get_uuid()) !=
                                 variable->slab_parent_to_level.end();
 
-                field2* f_temp       = is_local ? temp_fields[domain] : nullptr;
-                field2* f            = is_local ? field_map[domain] : nullptr;
-                field2* f_temp_child = is_child ? temp_fields[child_domain] : nullptr;
+                field2*      f_temp       = is_local ? temp_fields[domain] : nullptr;
+                field2*      f            = is_local ? field_map[domain] : nullptr;
+                field2*      f_temp_child = is_child ? temp_fields[child_domain] : nullptr;
+                const double neg_beta     = -compute_seam_coupling_2d(domain, child_domain, location).beta;
 
-                bond_add_slab(child_domain, domain, location, -1.0, f_temp_child, {f_temp, f});
+                bond_add_slab(child_domain, domain, location, neg_beta, f_temp_child, {f_temp, f});
             }
         }
 
@@ -210,10 +250,12 @@ void ConcatPoissonSolver2DSlabX::solve()
         bool is_child =
             variable->slab_parent_to_level.find(child_domain->get_uuid()) != variable->slab_parent_to_level.end();
 
-        field2* f            = field_map[tree_root];
-        field2* f_temp_child = is_child ? temp_fields[child_domain] : nullptr;
+        field2*      f            = field_map[tree_root];
+        field2*      f_temp_child = is_child ? temp_fields[child_domain] : nullptr;
+        const double neg_beta     = -compute_seam_coupling_2d(tree_root, child_domain, location).beta;
 
-        bond_add_slab(child_domain, static_cast<Domain2DUniformMPI*>(tree_root), location, -1.0, f_temp_child, {f});
+        bond_add_slab(
+            child_domain, static_cast<Domain2DUniformMPI*>(tree_root), location, neg_beta, f_temp_child, {f});
     }
     {
         SCOPE_TIMER(env_cfg.pe_solve_total_name, TimeRecordType::Accumulate, false);
@@ -235,10 +277,11 @@ void ConcatPoissonSolver2DSlabX::solve()
             bool is_parent =
                 variable->slab_parent_to_level.find(parent->get_uuid()) != variable->slab_parent_to_level.end();
 
-            field2* f        = is_local ? field_map[domain] : nullptr;
-            field2* f_parent = is_parent ? field_map[parent] : nullptr;
+            field2*      f        = is_local ? field_map[domain] : nullptr;
+            field2*      f_parent = is_parent ? field_map[parent] : nullptr;
+            const double neg_beta = -compute_seam_coupling_2d(domain, parent, location).beta;
 
-            bond_add_slab(parent, domain, location, -1.0, f_parent, {f});
+            bond_add_slab(parent, domain, location, neg_beta, f_parent, {f});
         }
 
         Domain2DUniform* domain = variable->hierarchical_slab_parents[local_level];

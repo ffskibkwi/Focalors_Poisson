@@ -27,7 +27,9 @@ PoissonSolver2DSlabX::PoissonSolver2DSlabX(int             in_nx,
 
 PoissonSolver2DSlabX::PoissonSolver2DSlabX(Domain2DUniform* in_domain,
                                            Variable2D*      in_variable,
-                                           MPI_Comm         in_communicator)
+                                           MPI_Comm         in_communicator,
+                                           double           in_diag_off_xneg,
+                                           double           in_diag_off_xpos)
     : PoissonSolver2DBase(in_domain->nx,
                           in_domain->ny,
                           in_domain->hx,
@@ -36,6 +38,8 @@ PoissonSolver2DSlabX::PoissonSolver2DSlabX(Domain2DUniform* in_domain,
                           in_variable->boundary_type_map[in_domain][LocationType::XPositive],
                           in_variable->boundary_type_map[in_domain][LocationType::YNegative],
                           in_variable->boundary_type_map[in_domain][LocationType::YPositive])
+    , diag_offset_xneg(in_diag_off_xneg)
+    , diag_offset_xpos(in_diag_off_xpos)
     , domain_name(in_domain->name)
     , communicator(in_communicator)
 {
@@ -74,7 +78,15 @@ void PoissonSolver2DSlabX::init()
     bool has_last_vector = mpi_rank == mpi_size - 1;
 
     chasing_method_x = new ChasingMethod2D();
-    chasing_method_x->init(sny, nx, x_diag, is_no_Dirichlet, has_last_vector, boundary_type_xneg, boundary_type_xpos);
+    chasing_method_x->init(sny,
+                           nx,
+                           x_diag,
+                           is_no_Dirichlet,
+                           has_last_vector,
+                           boundary_type_xneg,
+                           boundary_type_xpos,
+                           diag_offset_xneg,
+                           diag_offset_xpos);
 
     buf_slab_x = new double[snx * ny];
     buf_slab_y = new double[sny * nx];

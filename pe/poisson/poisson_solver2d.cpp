@@ -38,25 +38,59 @@ void PoissonSolver2D::init()
 {
     buffer.init(nx, ny, "buffer");
 
-    create_fft(poisson_fft_y, boundary_type_yneg, boundary_type_ypos, nx, ny);
+    const bool x_is_periodic =
+        (boundary_type_xneg == PDEBoundaryType::Periodic && boundary_type_xpos == PDEBoundaryType::Periodic);
+    const bool y_is_periodic =
+        (boundary_type_yneg == PDEBoundaryType::Periodic && boundary_type_ypos == PDEBoundaryType::Periodic);
 
-    double* lambda_y = new double[ny];
-    x_diag           = new double[ny];
+    // Choose the shorter axis for the 1D spectral transform (FFT/DCT/DST) and the longer axis for
+    // O(N) tridiagonal chasing. Skip swapping on periodic axes to preserve periodic mode conventions.
+    swap_xy = (nx < ny) && !x_is_periodic && !y_is_periodic;
 
-    cal_lambda(lambda_y, ny, 1, ny, boundary_type_yneg, boundary_type_ypos);
+    const bool is_no_Dirichlet = !(isDirLike(boundary_type_xneg) || isDirLike(boundary_type_xpos) ||
+                                   isDirLike(boundary_type_yneg) || isDirLike(boundary_type_ypos));
+    const bool has_last_vector = true;
 
-    for (int j = 0; j < ny; j++)
+    if (!swap_xy)
     {
-        x_diag[j] = -2.0 + hx * hx / hy / hy * (lambda_y[j] - 2.0);
+        rhs_scale = 1.0;
+        create_fft(poisson_fft_y, boundary_type_yneg, boundary_type_ypos, nx, ny);
+
+        double* lambda_y = new double[ny];
+        x_diag           = new double[ny];
+
+        cal_lambda(lambda_y, ny, 1, ny, boundary_type_yneg, boundary_type_ypos);
+
+        const double ratio_sq = (hx * hx) / (hy * hy);
+        for (int j = 0; j < ny; j++)
+        {
+            x_diag[j] = -2.0 + ratio_sq * (lambda_y[j] - 2.0);
+        }
+        delete[] lambda_y;
+
+        chasing_method_x = new ChasingMethod2D();
+        chasing_method_x->init(ny, nx, x_diag, is_no_Dirichlet, has_last_vector, boundary_type_xneg, boundary_type_xpos);
     }
-    delete[] lambda_y;
+    else
+    {
+        // Divide (L_x + (hx/hy)^2 L_y) p = f by (hx/hy)^2 -> (L_y + (hy/hx)^2 L_x) p = (hy/hx)^2 f.
+        rhs_scale = (hy * hy) / (hx * hx);
+        create_fft(poisson_fft_y, boundary_type_xneg, boundary_type_xpos, ny, nx);
 
-    bool is_no_Dirichlet = !(isDirLike(boundary_type_xneg) || isDirLike(boundary_type_xpos) ||
-                             isDirLike(boundary_type_yneg) || isDirLike(boundary_type_ypos));
-    bool has_last_vector = true;
+        double* lambda_x = new double[nx];
+        x_diag           = new double[nx];
 
-    chasing_method_x = new ChasingMethod2D();
-    chasing_method_x->init(ny, nx, x_diag, is_no_Dirichlet, has_last_vector, boundary_type_xneg, boundary_type_xpos);
+        cal_lambda(lambda_x, nx, 1, nx, boundary_type_xneg, boundary_type_xpos);
+
+        for (int i = 0; i < nx; i++)
+        {
+            x_diag[i] = -2.0 + rhs_scale * (lambda_x[i] - 2.0);
+        }
+        delete[] lambda_x;
+
+        chasing_method_x = new ChasingMethod2D();
+        chasing_method_x->init(nx, ny, x_diag, is_no_Dirichlet, has_last_vector, boundary_type_yneg, boundary_type_ypos);
+    }
 }
 
 void PoissonSolver2D::solve(field2& f)
@@ -68,18 +102,45 @@ void PoissonSolver2D::solve(field2& f)
     if (env_cfg.showCurrentStep)
         std::cout << "[Poisson] solve: start" << std::endl;
 
-    buffer.set_size(nx, ny);
-    poisson_fft_y->transform(f, buffer);
+    if (!swap_xy)
+    {
+        buffer.set_size(nx, ny);
+        poisson_fft_y->transform(f, buffer);
 
-    buffer.transpose(f);
-    buffer.set_size(ny, nx);
-    chasing_method_x->chasing(f, buffer);
+        buffer.transpose(f);
+        buffer.set_size(ny, nx);
+        chasing_method_x->chasing(f, buffer);
 
-    buffer.transpose(f);
-    buffer.set_size(nx, ny);
-    poisson_fft_y->transform_transpose(f, buffer);
+        buffer.transpose(f);
+        buffer.set_size(nx, ny);
+        poisson_fft_y->transform_transpose(f, buffer);
 
-    std::swap(f, buffer);
+        std::swap(f, buffer);
+    }
+    else
+    {
+        if (rhs_scale != 1.0)
+            f *= rhs_scale;
+
+        // Transpose f (nx x ny) -> buffer (ny x nx) so x (short axis) is contiguous for FFT
+        f.transpose(buffer);
+        f.set_size(ny, nx);
+        poisson_fft_y->transform(buffer, f);
+
+        // Transpose f (ny x nx) -> buffer (nx x ny) so y (long axis) is contiguous for chasing
+        f.transpose(buffer);
+        f.set_size(nx, ny);
+        chasing_method_x->chasing(buffer, f);
+
+        // Transpose f (nx x ny) -> buffer (ny x nx) for inverse FFT along x
+        f.transpose(buffer);
+        f.set_size(ny, nx);
+        poisson_fft_y->transform_transpose(buffer, f);
+
+        // Transpose f (ny x nx) -> buffer (nx x ny) to restore original layout
+        f.transpose(buffer);
+        std::swap(f, buffer);
+    }
 
     solve_call_count++;
     if (env_cfg.showCurrentStep)

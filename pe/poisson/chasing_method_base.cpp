@@ -83,14 +83,18 @@ void ChasingMethodBase::chasing_standard_with_precompute(double          x_diag_
                                                          PDEBoundaryType BoundaryTypeStart,
                                                          PDEBoundaryType BoundaryTypeEnd)
 {
-    y[0] = (BoundaryTypeStart == PDEBoundaryType::Neumann) ? f[0] / (x_diag_single + 1.0) : f[0] / x_diag_single;
+    (void)BoundaryTypeStart;
+    // c[0..n-2] already stores precomputed reciprocals:
+    //   c[0] = 1 / (x_diag_single + [1 if Start==Neumann]),
+    //   c[i] = 1 / (x_diag_single - c[i-1]).
+    y[0] = f[0] * c[0];
     for (int i = 1; i < n - 1; i++)
     {
-        y[i] = (f[i] - y[i - 1]) / (x_diag_single - c[i - 1]);
+        y[i] = (f[i] - y[i - 1]) * c[i];
     }
-    y[n - 1] = (BoundaryTypeEnd == PDEBoundaryType::Neumann) ?
-                   (f[n - 1] - y[n - 2]) / (x_diag_single + 1.0 - c[n - 2]) :
-                   (f[n - 1] - y[n - 2]) / (x_diag_single - c[n - 2]);
+    const double last_denom = (BoundaryTypeEnd == PDEBoundaryType::Neumann) ? (x_diag_single + 1.0 - c[n - 2]) :
+                                                                              (x_diag_single - c[n - 2]);
+    y[n - 1]                = (f[n - 1] - y[n - 2]) / last_denom;
 
     x[n - 1] = y[n - 1];
     for (int i = n - 2; i >= 0; i--)

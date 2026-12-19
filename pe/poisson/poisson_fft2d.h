@@ -26,12 +26,18 @@ public:
     void transform_transpose(const field2& p_hat, field2& p) override;
 
 private:
-    int nx = 0, ny = 0;
+    void ensure_scratch_slots(int required_slots);
 
-    double         sqr_2_N1   = 0.0;
-    fftw_complex** fft_result = nullptr;
-    fftw_plan      plan       = nullptr;
-    double**       ex_vec     = nullptr;
+    int  nx = 0, ny = 0;
+    bool use_r2r = true;
+
+    double         sqr_2_N1      = 0.0;
+    double         half_sqr_2_N1 = 0.0;
+    fftw_plan      plan          = nullptr;
+    int            num_slots     = 0;
+    double**       in_bufs       = nullptr;
+    double**       out_bufs      = nullptr;
+    fftw_complex** cpx_bufs      = nullptr;
 };
 
 class PoissonFFT2D_NN : public PoissonFFT2D
@@ -45,13 +51,16 @@ public:
     void transform_transpose(const field2& p_hat, field2& p) override;
 
 private:
+    void ensure_scratch_slots(int required_slots);
+
     int nx = 0, ny = 0;
 
-    double         sqr_2_n = 0.0, sqr_n = 0.0;
-    double *       cos_ipi_n = nullptr, *sin_ipi_n = nullptr;
-    fftw_complex** fft_result = nullptr;
-    fftw_plan      plan       = nullptr;
-    double**       ex_vec     = nullptr;
+    double    half_sqr_2_n = 0.0, half_sqr_n = 0.0, sqr_n = 0.0;
+    fftw_plan plan_fwd     = nullptr;
+    fftw_plan plan_bwd     = nullptr;
+    int       num_slots    = 0;
+    double**  in_bufs      = nullptr;
+    double**  out_bufs     = nullptr;
 };
 
 class PoissonFFT2D_ND : public PoissonFFT2D

@@ -354,17 +354,33 @@ void swap(field2& lhs, field2& rhs)
 
 void field2::transpose(field2& dst)
 {
-    int nx = this->get_nx();
-    int ny = this->get_ny();
+    const int n_x = this->get_nx();
+    const int n_y = this->get_ny();
 
-    dst.set_size(ny, nx);
+    dst.set_size(n_y, n_x);
 
-    OPENMP_PARALLEL_FOR()
-    for (int i = 0; i < nx; i++)
+    const double* src = this->value;
+    double*       out = dst.value;
+
+    constexpr int TILE     = 32;
+    const int     n_bi     = (n_x + TILE - 1) / TILE;
+    const int     n_bj     = (n_y + TILE - 1) / TILE;
+    const int     n_blocks = n_bi * n_bj;
+
+    OPENMP_PARALLEL_FOR(if (n_x * n_y >= 32768))
+    for (int blk = 0; blk < n_blocks; ++blk)
     {
-        for (int j = 0; j < ny; j++)
+        const int bi    = (blk / n_bj) * TILE;
+        const int bj    = (blk % n_bj) * TILE;
+        const int i_end = (bi + TILE < n_x) ? (bi + TILE) : n_x;
+        const int j_end = (bj + TILE < n_y) ? (bj + TILE) : n_y;
+        for (int i = bi; i < i_end; ++i)
         {
-            dst(j, i) = this->operator()(i, j);
+            const double* src_row = src + static_cast<size_t>(i) * static_cast<size_t>(n_y);
+            for (int j = bj; j < j_end; ++j)
+            {
+                out[static_cast<size_t>(j) * static_cast<size_t>(n_x) + static_cast<size_t>(i)] = src_row[j];
+            }
         }
     }
 }

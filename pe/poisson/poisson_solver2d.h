@@ -27,6 +27,8 @@ private:
     void init();
 
     field2 buffer;
+    bool   swap_xy   = false;
+    double rhs_scale = 1.0;
 
     std::string domain_name;
 

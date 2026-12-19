@@ -1,6 +1,7 @@
 #include "concat_solver3d.h"
 #include "gmres_solver3d.h"
 #include "pe/poisson/poisson_solver3d.h"
+#include "seam_coupling.h"
 
 void ConcatPoissonSolver3D::set_parameter(int in_m, double in_tol, int in_maxIter)
 {
@@ -68,12 +69,40 @@ void ConcatPoissonSolver3D::init_before_constructing_solver(Variable3D* _variabl
 
 void ConcatPoissonSolver3D::construct_solver_map_at_domain(Domain3DUniform* domain)
 {
+    bool         has_parent      = false;
+    LocationType parent_loc      = LocationType::XNegative;
+    SeamCoupling parent_coupling = {};
+    if (const auto pit = parent_map.find(domain); pit != parent_map.end() && pit->second.second != nullptr)
+    {
+        has_parent      = true;
+        parent_loc      = pit->second.first;
+        parent_coupling = compute_seam_coupling_3d(domain, pit->second.second, parent_loc);
+    }
+
     if (tree_map[domain].size() > 0)
     {
         solver_map[domain] = new GMRESSolver3D(domain, m, tol, maxIter);
         auto* gmres        = static_cast<GMRESSolver3D*>(solver_map[domain]);
-        gmres->schur_mat_construct(tree_map[domain], solver_map);
         gmres->set_solver(new PoissonSolver3D(domain, variable));
+        gmres->schur_mat_construct(
+            tree_map[domain], solver_map, has_parent && (parent_coupling.delta != 0.0), parent_loc, parent_coupling.delta);
+    }
+    else if (has_parent && parent_coupling.diag_offset_norm != 0.0)
+    {
+        if (parent_loc == LocationType::XNegative || parent_loc == LocationType::XPositive)
+        {
+            const double off_xneg = (parent_loc == LocationType::XNegative) ? parent_coupling.diag_offset_norm : 0.0;
+            const double off_xpos = (parent_loc == LocationType::XPositive) ? parent_coupling.diag_offset_norm : 0.0;
+            solver_map[domain]    = new PoissonSolver3D(domain, variable, off_xneg, off_xpos);
+        }
+        else
+        {
+            solver_map[domain] = new GMRESSolver3D(domain, m, tol, maxIter);
+            auto* gmres        = static_cast<GMRESSolver3D*>(solver_map[domain]);
+            gmres->set_solver(new PoissonSolver3D(domain, variable));
+            const std::unordered_map<LocationType, Domain3DUniform*> empty_adj;
+            gmres->schur_mat_construct(empty_adj, solver_map, true, parent_loc, parent_coupling.delta);
+        }
     }
     else
     {
@@ -124,8 +153,9 @@ void ConcatPoissonSolver3D::solve()
             (*temp_fields[domain]) = (*field_map[domain]);
             for (auto& [location, child_domain] : tree_map[domain])
             {
-                temp_fields[domain]->bond_add(location, -1., *temp_fields[child_domain]);
-                field_map[domain]->bond_add(location, -1., *temp_fields[child_domain]);
+                const double neg_beta = -compute_seam_coupling_3d(domain, child_domain, location).beta;
+                temp_fields[domain]->bond_add(location, neg_beta, *temp_fields[child_domain]);
+                field_map[domain]->bond_add(location, neg_beta, *temp_fields[child_domain]);
             }
         }
         for (Domain3DUniform* domain : level)
@@ -137,7 +167,10 @@ void ConcatPoissonSolver3D::solve()
 
     // Root equation
     for (auto& [location, child_domain] : tree_map[tree_root])
-        field_map[tree_root]->bond_add(location, -1., *temp_fields[child_domain]);
+    {
+        const double neg_beta = -compute_seam_coupling_3d(tree_root, child_domain, location).beta;
+        field_map[tree_root]->bond_add(location, neg_beta, *temp_fields[child_domain]);
+    }
     {
         SCOPE_TIMER(env_cfg.pe_solve_total_name, TimeRecordType::Accumulate, false);
         solver_map[tree_root]->solve(*field_map[tree_root]);
@@ -146,7 +179,12 @@ void ConcatPoissonSolver3D::solve()
     for (auto level : hierarchical_solve_levels)
     {
         for (Domain3DUniform* domain : level)
-            field_map[domain]->bond_add(parent_map[domain].first, -1., *field_map[parent_map[domain].second]);
+        {
+            const LocationType parent_loc = parent_map[domain].first;
+            Domain3DUniform*   parent_dom = parent_map[domain].second;
+            const double       neg_beta   = -compute_seam_coupling_3d(domain, parent_dom, parent_loc).beta;
+            field_map[domain]->bond_add(parent_loc, neg_beta, *field_map[parent_dom]);
+        }
         for (Domain3DUniform* domain : level)
         {
             SCOPE_TIMER(env_cfg.pe_solve_total_name, TimeRecordType::Accumulate, false);

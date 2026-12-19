@@ -28,7 +28,10 @@ PoissonSolver3D::PoissonSolver3D(int             in_nx,
     init();
 }
 
-PoissonSolver3D::PoissonSolver3D(Domain3DUniform* in_domain, Variable3D* in_variable)
+PoissonSolver3D::PoissonSolver3D(Domain3DUniform* in_domain,
+                                 Variable3D*      in_variable,
+                                 double           in_diag_off_xneg,
+                                 double           in_diag_off_xpos)
     : PoissonSolver3DBase(in_domain->nx,
                           in_domain->ny,
                           in_domain->nz,
@@ -41,6 +44,8 @@ PoissonSolver3D::PoissonSolver3D(Domain3DUniform* in_domain, Variable3D* in_vari
                           in_variable->boundary_type_map[in_domain][LocationType::YPositive],
                           in_variable->boundary_type_map[in_domain][LocationType::ZNegative],
                           in_variable->boundary_type_map[in_domain][LocationType::ZPositive])
+    , diag_offset_xneg(in_diag_off_xneg)
+    , diag_offset_xpos(in_diag_off_xpos)
     , domain_name(in_domain->name)
 {
     init();
@@ -77,8 +82,16 @@ void PoissonSolver3D::init()
     bool has_last_vector = true;
 
     chasing_method_x = new ChasingMethod3D();
-    chasing_method_x->init(
-        nz, ny, nx, x_diag, is_no_Dirichlet, has_last_vector, boundary_type_xneg, boundary_type_xpos);
+    chasing_method_x->init(nz,
+                           ny,
+                           nx,
+                           x_diag,
+                           is_no_Dirichlet,
+                           has_last_vector,
+                           boundary_type_xneg,
+                           boundary_type_xpos,
+                           diag_offset_xneg,
+                           diag_offset_xpos);
 }
 
 void PoissonSolver3D::solve(field3& f)

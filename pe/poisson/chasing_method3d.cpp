@@ -7,7 +7,9 @@ void ChasingMethod3D::init(int             nx_in,
                            bool            _is_no_Dirichlet,
                            bool            _has_last_vector,
                            PDEBoundaryType boundary_type_zneg,
-                           PDEBoundaryType boundary_type_zpos)
+                           PDEBoundaryType boundary_type_zpos,
+                           double          start_diag_offset_in,
+                           double          end_diag_offset_in)
 {
     nx                       = nx_in;
     ny                       = ny_in;
@@ -17,6 +19,8 @@ void ChasingMethod3D::init(int             nx_in,
     has_last_vector          = _has_last_vector;
     this->boundary_type_zneg = boundary_type_zneg;
     this->boundary_type_zpos = boundary_type_zpos;
+    start_diag_offset        = start_diag_offset_in;
+    end_diag_offset          = end_diag_offset_in;
 
     y.init(nx, ny, nz, "y");
 
@@ -42,8 +46,13 @@ void ChasingMethod3D::init(int             nx_in,
         {
             for (int j = 0; j < ny; j++)
             {
-                chasing_standard_precompute(
-                    x_diag[i][j], nz, c.get_ptr(i, j, 0), boundary_type_zneg, boundary_type_zpos);
+                chasing_standard_precompute(x_diag[i][j],
+                                            nz,
+                                            c.get_ptr(i, j, 0),
+                                            boundary_type_zneg,
+                                            boundary_type_zpos,
+                                            start_diag_offset,
+                                            end_diag_offset);
             }
         }
     }
@@ -97,7 +106,9 @@ void ChasingMethod3D::chasing(field3& f, field3& p)
                                                      y.get_ptr(i, j, 0),
                                                      p.get_ptr(i, j, 0),
                                                      boundary_type_zneg,
-                                                     boundary_type_zpos);
+                                                     boundary_type_zpos,
+                                                     start_diag_offset,
+                                                     end_diag_offset);
                 }
             }
         }

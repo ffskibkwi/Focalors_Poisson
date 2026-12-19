@@ -23,7 +23,10 @@ public:
                     PDEBoundaryType in_boundary_type_ypos,
                     PDEBoundaryType in_boundary_type_zneg,
                     PDEBoundaryType in_boundary_type_zpos);
-    PoissonSolver3D(Domain3DUniform* in_domain, Variable3D* in_variable = nullptr);
+    PoissonSolver3D(Domain3DUniform* in_domain,
+                    Variable3D*      in_variable      = nullptr,
+                    double           in_diag_off_xneg = 0.0,
+                    double           in_diag_off_xpos = 0.0);
 
     void solve(field3& f) override;
 
@@ -31,6 +34,8 @@ private:
     void init();
 
     field3 buffer;
+    double diag_offset_xneg = 0.0;
+    double diag_offset_xpos = 0.0;
 
     std::string domain_name;
 

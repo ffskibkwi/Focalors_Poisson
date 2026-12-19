@@ -1,4 +1,5 @@
 #include "gmres_solver3d.h"
+#include "seam_coupling.h"
 
 namespace
 {
@@ -55,7 +56,10 @@ GMRESSolver3D::~GMRESSolver3D()
 }
 
 void GMRESSolver3D::schur_mat_construct(const std::unordered_map<LocationType, Domain3DUniform*>&    adjacency_key,
-                                        const std::unordered_map<Domain3DUniform*, DomainSolver3D*>& solver_map)
+                                        const std::unordered_map<Domain3DUniform*, DomainSolver3D*>& solver_map,
+                                        bool                                                         has_parent_delta,
+                                        LocationType                                                 parent_loc,
+                                        double                                                       parent_delta)
 {
     EnvironmentConfig& env_cfg = EnvironmentConfig::Get();
 
@@ -72,42 +76,48 @@ void GMRESSolver3D::schur_mat_construct(const std::unordered_map<LocationType, D
                       << location << " start" << std::endl;
         }
         // Construct the Schur matrix for each neighbour domain of main domain
-        SchurMat3D* current = nullptr;
+        SchurMat3D*        current       = nullptr;
+        DomainSolver3D*    branch_solver = solver_map.at(neighbour_domain);
+        const SeamCoupling c_self        = compute_seam_coupling_3d(domain, neighbour_domain, location);
+        const SeamCoupling c_nbr         = compute_seam_coupling_3d(neighbour_domain, domain, opposite(location));
+        const double       beta_prod     = c_self.beta * c_nbr.beta;
+        const double       delta_self    = c_self.delta;
+
         switch (location)
         {
             case LocationType::XNegative: {
                 current = new SchurMat3D_xneg(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::XPositive: {
                 current = new SchurMat3D_xpos(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YNegative: {
                 current = new SchurMat3D_yneg(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::YPositive: {
                 current = new SchurMat3D_ypos(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::ZNegative: {
                 current = new SchurMat3D_zneg(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
             case LocationType::ZPositive: {
                 current = new SchurMat3D_zpos(neighbour_domain);
-                current->construct(solver_map.at(neighbour_domain));
+                current->construct(branch_solver, beta_prod, delta_self);
                 S_params.push_back(current);
             }
             break;
@@ -120,6 +130,12 @@ void GMRESSolver3D::schur_mat_construct(const std::unordered_map<LocationType, D
                       << location << " done" << std::endl;
         }
     }
+
+    if (has_parent_delta && parent_delta != 0.0)
+    {
+        S_params.push_back(new SchurMat3D_diag(domain, parent_loc, -parent_delta));
+    }
+
     if (env_cfg.showCurrentStep)
         std::cout << "[GMRES3D] Schur construct: domain " << domain->name << " done" << std::endl;
 }

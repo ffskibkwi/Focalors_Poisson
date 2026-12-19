@@ -19,7 +19,10 @@ public:
     void solve(field3& f) override;
 
     void schur_mat_construct(const std::unordered_map<LocationType, Domain3DUniform*>&    adjacency_key,
-                             const std::unordered_map<Domain3DUniform*, DomainSolver3D*>& solver_map);
+                             const std::unordered_map<Domain3DUniform*, DomainSolver3D*>& solver_map,
+                             bool                                                         has_parent_delta = false,
+                             LocationType                                                 parent_loc = LocationType::XNegative,
+                             double                                                       parent_delta = 0.0);
 
     // 可选：设置外部初始猜测 x0；若未设置则默认 x0 = b
     void set_initial_guess(field3* x0) { x0_override = x0; }

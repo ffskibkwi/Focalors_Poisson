@@ -3,9 +3,8 @@
 #include "domain_solver.h"
 
 // XNegative: 处理来自左侧邻域的贡献（作用于自身的 x=0 界面）
-void SchurMat3D_xneg::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_xneg::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
-    int    interface_size = bny * bnz;
     field3 t_a(bnx, bny, bnz);
     for (int j = 0; j < bny; j++)
     {
@@ -19,8 +18,11 @@ void SchurMat3D_xneg::construct(DomainSolver3D* branch_solver)
             {
                 for (int kk = 0; kk < bnz; kk++)
                 {
-                    int row_idx             = jj * bnz + kk;
-                    value(row_idx, col_idx) = t_a(bnx - 1, jj, kk);
+                    int row_idx = jj * bnz + kk;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(bnx - 1, jj, kk)
+                            : (beta_prod * t_a(bnx - 1, jj, kk) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -51,7 +53,7 @@ field3 SchurMat3D_xneg::operator*(const field3& root)
 }
 
 // XPositive: 处理来自右侧邻域的贡献（作用于自身的 x=nx-1 界面）
-void SchurMat3D_xpos::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_xpos::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
     field3 t_a(bnx, bny, bnz);
     for (int j = 0; j < bny; j++)
@@ -66,8 +68,11 @@ void SchurMat3D_xpos::construct(DomainSolver3D* branch_solver)
             {
                 for (int kk = 0; kk < bnz; kk++)
                 {
-                    int row_idx             = jj * bnz + kk;
-                    value(row_idx, col_idx) = t_a(0, jj, kk);
+                    int row_idx = jj * bnz + kk;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(0, jj, kk)
+                            : (beta_prod * t_a(0, jj, kk) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -98,7 +103,7 @@ field3 SchurMat3D_xpos::operator*(const field3& root)
 }
 
 // YNegative (y 负方向): 作用于自身的 y=0 界面
-void SchurMat3D_yneg::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_yneg::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
     field3 t_a(bnx, bny, bnz);
     for (int i = 0; i < bnx; i++)
@@ -113,8 +118,11 @@ void SchurMat3D_yneg::construct(DomainSolver3D* branch_solver)
             {
                 for (int kk = 0; kk < bnz; kk++)
                 {
-                    int row_idx             = ii * bnz + kk;
-                    value(row_idx, col_idx) = t_a(ii, bny - 1, kk);
+                    int row_idx = ii * bnz + kk;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(ii, bny - 1, kk)
+                            : (beta_prod * t_a(ii, bny - 1, kk) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -145,7 +153,7 @@ field3 SchurMat3D_yneg::operator*(const field3& root)
 }
 
 // YPositive (y 正方向): 作用于自身的 y=ny-1 界面
-void SchurMat3D_ypos::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_ypos::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
     field3 t_a(bnx, bny, bnz);
     for (int i = 0; i < bnx; i++)
@@ -160,8 +168,11 @@ void SchurMat3D_ypos::construct(DomainSolver3D* branch_solver)
             {
                 for (int kk = 0; kk < bnz; kk++)
                 {
-                    int row_idx             = ii * bnz + kk;
-                    value(row_idx, col_idx) = t_a(ii, 0, kk);
+                    int row_idx = ii * bnz + kk;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(ii, 0, kk)
+                            : (beta_prod * t_a(ii, 0, kk) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -192,7 +203,7 @@ field3 SchurMat3D_ypos::operator*(const field3& root)
 }
 
 // ZNegative (z 负方向): 作用于自身的 z=0 界面
-void SchurMat3D_zneg::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_zneg::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
     field3 t_a(bnx, bny, bnz);
     for (int i = 0; i < bnx; i++)
@@ -207,8 +218,11 @@ void SchurMat3D_zneg::construct(DomainSolver3D* branch_solver)
             {
                 for (int jj = 0; jj < bny; jj++)
                 {
-                    int row_idx             = ii * bny + jj;
-                    value(row_idx, col_idx) = t_a(ii, jj, bnz - 1);
+                    int row_idx = ii * bny + jj;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(ii, jj, bnz - 1)
+                            : (beta_prod * t_a(ii, jj, bnz - 1) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -239,7 +253,7 @@ field3 SchurMat3D_zneg::operator*(const field3& root)
 }
 
 // ZPositive (z 正方向): 作用于自身的 z=nz-1 界面
-void SchurMat3D_zpos::construct(DomainSolver3D* branch_solver)
+void SchurMat3D_zpos::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
 {
     field3 t_a(bnx, bny, bnz);
     for (int i = 0; i < bnx; i++)
@@ -254,8 +268,11 @@ void SchurMat3D_zpos::construct(DomainSolver3D* branch_solver)
             {
                 for (int jj = 0; jj < bny; jj++)
                 {
-                    int row_idx             = ii * bny + jj;
-                    value(row_idx, col_idx) = t_a(ii, jj, 0);
+                    int row_idx = ii * bny + jj;
+                    value(row_idx, col_idx) =
+                        (beta_prod == 1.0 && delta_self == 0.0)
+                            ? t_a(ii, jj, 0)
+                            : (beta_prod * t_a(ii, jj, 0) - ((row_idx == col_idx) ? delta_self : 0.0));
                 }
             }
         }
@@ -281,6 +298,58 @@ field3 SchurMat3D_zpos::operator*(const field3& root)
             int jy = jdx % root_ny;
             R(ix, iy, root_nz - 1) += root(jx, jy, root_nz - 1) * value(idx, jdx);
         }
+    }
+    return R;
+}
+
+void SchurMat3D_diag::construct(DomainSolver3D* branch_solver, double beta_prod, double delta_self)
+{
+    (void)branch_solver;
+    (void)beta_prod;
+    (void)delta_self;
+}
+
+field3 SchurMat3D_diag::operator*(const field3& root)
+{
+    const int rnx = root.get_nx();
+    const int rny = root.get_ny();
+    const int rnz = root.get_nz();
+
+    field3 R(rnx, rny, rnz);
+    switch (loc)
+    {
+        case LocationType::XNegative:
+            for (int j = 0; j < rny; ++j)
+                for (int k = 0; k < rnz; ++k)
+                    R(0, j, k) = diag_coeff * root(0, j, k);
+            break;
+        case LocationType::XPositive:
+            for (int j = 0; j < rny; ++j)
+                for (int k = 0; k < rnz; ++k)
+                    R(rnx - 1, j, k) = diag_coeff * root(rnx - 1, j, k);
+            break;
+        case LocationType::YNegative:
+            for (int i = 0; i < rnx; ++i)
+                for (int k = 0; k < rnz; ++k)
+                    R(i, 0, k) = diag_coeff * root(i, 0, k);
+            break;
+        case LocationType::YPositive:
+            for (int i = 0; i < rnx; ++i)
+                for (int k = 0; k < rnz; ++k)
+                    R(i, rny - 1, k) = diag_coeff * root(i, rny - 1, k);
+            break;
+        case LocationType::ZNegative:
+            for (int i = 0; i < rnx; ++i)
+                for (int j = 0; j < rny; ++j)
+                    R(i, j, 0) = diag_coeff * root(i, j, 0);
+            break;
+        case LocationType::ZPositive:
+            for (int i = 0; i < rnx; ++i)
+                for (int j = 0; j < rny; ++j)
+                    R(i, j, rnz - 1) = diag_coeff * root(i, j, rnz - 1);
+            break;
+        default:
+            throw std::invalid_argument("SchurMat3D_diag::operator*: invalid location type");
     }
     return R;
 }

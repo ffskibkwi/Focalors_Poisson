@@ -1,8 +1,10 @@
 #pragma once
 
 #include "base/location_boundary.h"
+#include "field_macro.h"
 
 #include <array>
+#include <cstddef>
 #include <string>
 
 class field2;
@@ -75,15 +77,33 @@ public:
     void up_bond_add(const double a, const field3& neighbour);
     void bond_add(LocationType location, const double a, const field3& neighbour);
 
-    double& operator()(int i, int j, int k);
-    double  operator()(int i, int j, int k) const;
+    inline double& operator()(int i, int j, int k)
+    {
+        ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
+        return value[(static_cast<size_t>(i) * static_cast<size_t>(ny) + static_cast<size_t>(j)) *
+                         static_cast<size_t>(nz) +
+                     static_cast<size_t>(k)];
+    }
+    inline double operator()(int i, int j, int k) const
+    {
+        ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
+        return value[(static_cast<size_t>(i) * static_cast<size_t>(ny) + static_cast<size_t>(j)) *
+                         static_cast<size_t>(nz) +
+                     static_cast<size_t>(k)];
+    }
 
-    int               get_nx() const { return nx; }
-    int               get_ny() const { return ny; }
-    int               get_nz() const { return nz; }
-    int               get_size_n() const { return size_n; }
-    bool              set_size(int in_nx, int in_ny, int in_nz);
-    double*           get_ptr(int i, int j, int k) const;
+    int     get_nx() const { return nx; }
+    int     get_ny() const { return ny; }
+    int     get_nz() const { return nz; }
+    int     get_size_n() const { return size_n; }
+    bool    set_size(int in_nx, int in_ny, int in_nz);
+    inline double* get_ptr(int i, int j, int k) const
+    {
+        ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
+        return value + (static_cast<size_t>(i) * static_cast<size_t>(ny) + static_cast<size_t>(j)) *
+                           static_cast<size_t>(nz) +
+               static_cast<size_t>(k);
+    }
     const std::string get_name() const { return name; }
 
     /**

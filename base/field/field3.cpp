@@ -375,24 +375,6 @@ void field3::bond_add(LocationType location, const double a, const field3& neigh
     }
 }
 
-double& field3::operator()(int i, int j, int k)
-{
-    ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
-    return value[i * ny * nz + j * nz + k];
-}
-
-double field3::operator()(int i, int j, int k) const
-{
-    ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
-    return value[i * ny * nz + j * nz + k];
-}
-
-double* field3::get_ptr(int i, int j, int k) const
-{
-    ASSERT_FIELD3_BOUNDS(i, j, k, nx, ny, nz, name);
-    return value + ny * nz * i + nz * j + k;
-}
-
 bool field3::set_size(int in_nx, int in_ny, int in_nz)
 {
     if (in_nx * in_ny * in_nz <= size_n)

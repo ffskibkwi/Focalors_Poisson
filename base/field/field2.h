@@ -1,6 +1,8 @@
 #pragma once
 
 #include "base/location_boundary.h"
+#include "field_macro.h"
+#include <cstddef>
 #include <string>
 
 class field2
@@ -56,15 +58,31 @@ public:
     void up_bond_add(const double a, const field2& neighbour);
     void bond_add(LocationType location, const double a, const field2& neighbour);
 
-    double& operator()(int i, int j);
-    double  operator()(int i, int j) const;
+    inline double& operator()(int i, int j)
+    {
+        ASSERT_FIELD2_BOUNDS(i, j, nx, ny, name);
+        return value[static_cast<size_t>(i) * static_cast<size_t>(ny) + static_cast<size_t>(j)];
+    }
+    inline double operator()(int i, int j) const
+    {
+        ASSERT_FIELD2_BOUNDS(i, j, nx, ny, name);
+        return value[static_cast<size_t>(i) * static_cast<size_t>(ny) + static_cast<size_t>(j)];
+    }
 
-    int               get_nx() const { return nx; }
-    int               get_ny() const { return ny; }
-    int               get_size_n() const { return size_n; }
-    bool              set_size(int in_nx, int in_ny);
-    double*           get_ptr(int i, int j) const;
-    double*           get_ptr(int i) const;
+    int     get_nx() const { return nx; }
+    int     get_ny() const { return ny; }
+    int     get_size_n() const { return size_n; }
+    bool    set_size(int in_nx, int in_ny);
+    inline double* get_ptr(int i, int j) const
+    {
+        ASSERT_FIELD2_BOUNDS(i, j, nx, ny, name);
+        return value + static_cast<size_t>(ny) * static_cast<size_t>(i) + static_cast<size_t>(j);
+    }
+    inline double* get_ptr(int i) const
+    {
+        ASSERT_BOUNDS(i, size_n, name);
+        return value + static_cast<size_t>(ny) * static_cast<size_t>(i);
+    }
     const std::string get_name() const { return name; }
     void              set_name(const std::string& _name) { name = _name; }
 

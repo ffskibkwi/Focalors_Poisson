@@ -21,6 +21,7 @@ public:
         , cn(_cn)
         , value(_cn, _cn)
     {}
+    virtual ~SchurMat3D() = default;
     int  get_size() const { return cn; }
     void print() { value.print(); }
 

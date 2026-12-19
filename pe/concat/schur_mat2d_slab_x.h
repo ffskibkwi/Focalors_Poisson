@@ -54,7 +54,7 @@ public:
         }
     }
 
-    ~SchurMat2DSlabX()
+    virtual ~SchurMat2DSlabX()
     {
         delete[] buf_csn;
         delete[] buf_cn;
